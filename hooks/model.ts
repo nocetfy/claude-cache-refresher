@@ -80,12 +80,23 @@ export function coldWords(m: Messages, held: Snapshot, now: number): string {
 /**
  * What a touch after a ping says about pings: true when it hit although the
  * conversation's own last request was too long ago to explain it.
+ *
+ * The API served the request at some moment between when it was sent and when
+ * its reply came back, so the touch counts only when that whole stretch lies
+ * past the turn's own lifetime and within the ping's. A reply held up past the
+ * ping's lifetime (retries, a slow network) may have found a cache that had
+ * simply run out, which says nothing about pings.
  */
-export function extensionEvidence(previous: Snapshot, startedAt: number, verdict: Verdict): boolean | undefined {
+export function extensionEvidence(
+  previous: Snapshot,
+  sentAt: number,
+  answeredAt: number,
+  verdict: Verdict,
+): boolean | undefined {
   if (previous.touchedBy !== 'ping') return undefined
   const lifetime = TTL_MS[previous.ttl]
-  const isPastTurn = startedAt - previous.turnAt > lifetime + 30_000
-  const isWithinPing = startedAt - previous.touchedAt < lifetime
+  const isPastTurn = sentAt - previous.turnAt > lifetime + 30_000
+  const isWithinPing = answeredAt - previous.touchedAt < lifetime
   if (!isPastTurn || !isWithinPing || verdict === 'partial') return undefined
 
   return verdict === 'hit'

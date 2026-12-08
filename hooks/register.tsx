@@ -302,6 +302,7 @@ function shareLeft(held: Snapshot | null, at: number): number {
 async function recordStep(
   $: EngineInterface,
   startedAt: number,
+  answeredAt: number,
   index: number,
   usage: ModelUsage & { model: string },
 ): Promise<void> {
@@ -312,7 +313,7 @@ async function recordStep(
   if (isTracked(previous) && previous.coldReason === null && previous.model === usage.model) {
     const gapMs = startedAt - previous.touchedAt
     const verdict = verdictOf(served, previous.cachedTokens)
-    const evidence = extensionEvidence(previous, startedAt, verdict)
+    const evidence = extensionEvidence(previous, startedAt, answeredAt, verdict)
     if (evidence !== undefined) await learnExtension($, previous.ttl, evidence)
     // After a ping a miss may be the ping's doing, so only a turn's own gap speaks for the TTL.
     const canInfer = ttlSource === 'assumed' || ttlSource === 'observed'
@@ -381,6 +382,7 @@ async function ping($: EngineInterface, isForced: boolean): Promise<PingResult> 
   $.ui.invalidate('ui.render')
   try {
     const reply = await $.model.fork({ prompt: PING_PROMPT })
+    const answeredAt = await $.clock.now()
     if (!reply.isAnswered && reply.reason === 'nothing-to-fork') return { text: m.pingNoFork, verdict: null }
     if (!reply.isAnswered && reply.reason === 'api-error') {
       return { text: m.pingApiError(reply.error, reply.status), verdict: null }
@@ -397,7 +399,7 @@ async function ping($: EngineInterface, isForced: boolean): Promise<PingResult> 
     if (lastPing.read + lastPing.created + lastPing.input === 0) return { text: m.pingCut, verdict: null }
     const verdict = verdictOf(lastPing.read, held.cachedTokens)
     const hasRewritten = verdict !== 'hit' && lastPing.created >= held.cachedTokens * HIT
-    const evidence = extensionEvidence(held, startedAt, verdict)
+    const evidence = extensionEvidence(held, startedAt, answeredAt, verdict)
     if (evidence !== undefined) await learnExtension($, held.ttl, evidence)
     await remember($, {
       at: startedAt,
@@ -531,8 +533,9 @@ export const register: Register = on => {
     try {
       const result = yield* next(e)
       if (isMain && pingAt === null && result.usage !== null) {
+        const answeredAt = await $.clock.now()
         await hear($, result.answer)
-        await recordStep($, startedAt, e.index, result.usage)
+        await recordStep($, startedAt, answeredAt, e.index, result.usage)
       }
 
       return result

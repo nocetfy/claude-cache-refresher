@@ -472,6 +472,106 @@ test('a hit past the turn\'s own lifetime proves pings and unlocks the chain up 
   expect(spent.text).toContain('Prompt cache: not active')
 })
 
+/** A refresh's reply: what it read from the cache and what it wrote. */
+function forkReply(read: number, created: number) {
+  const usage = { input_tokens: 40, output_tokens: 200, cache_read_input_tokens: read, cache_creation_input_tokens: created }
+
+  return { value: { isAnswered: true as const, text: 'ok', usage } }
+}
+
+test('a refresh whose reply comes back after the last one\'s hour has run out proves nothing', { timeoutMs: 60_000 }, async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  mock.store(on, { pingExtends: { '1h': true } })
+  mock.env(on, HOUR_ENV)
+  let forks = 0
+  on('model.fork', async () => {
+    forks += 1
+    if (forks === 1) return forkReply(80_000, 0)
+    // Held up on the way: the reply comes back 8 minutes after it went out, and the cache was rebuilt.
+    await clock.sleep(8 * MINUTE)
+
+    return forkReply(0, 80_000)
+  })
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, answer: 'hi', toolUses: [], stopReason: 'end_turn', usage: usage(0, 80_000) }
+  })
+
+  await boot($, on)
+  const step = $.turn.step({ turnId: 't1', index: 0, model: 'claude-sonnet-5-5', messageCount: 1 })
+  for await (const _ of step) void _
+  await step.result
+  await $.command.run({ command: 'cache-auto', args: 'on 3', ...COMMAND_SITE })
+
+  // Refreshes go out at 55 and 110 minutes. The first one's hour runs out at 115, before the second one's reply at 118.
+  await clock.advance(120 * MINUTE)
+  expect(forks).toBe(2)
+  const status = await $.command.run({ command: 'cache-status', args: '', ...COMMAND_SITE })
+  expect(status.text).toContain('confirmed, a refresh restores the full 1h')
+  expect(status.text).toContain('on, 2 of 3 used')
+})
+
+test('a refresh that misses while the last one\'s hour still runs shows refreshes do not restore it', { timeoutMs: 60_000 }, async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  mock.store(on, { pingExtends: { '1h': true } })
+  mock.env(on, HOUR_ENV)
+  let forks = 0
+  on('model.fork', () => {
+    forks += 1
+
+    return forks === 1 ? forkReply(80_000, 0) : forkReply(0, 80_000)
+  })
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, answer: 'hi', toolUses: [], stopReason: 'end_turn', usage: usage(0, 80_000) }
+  })
+
+  await boot($, on)
+  const step = $.turn.step({ turnId: 't1', index: 0, model: 'claude-sonnet-5-5', messageCount: 1 })
+  for await (const _ of step) void _
+  await step.result
+  await $.command.run({ command: 'cache-auto', args: 'on 3', ...COMMAND_SITE })
+
+  await clock.advance(120 * MINUTE)
+  expect(forks).toBe(2)
+  const status = await $.command.run({ command: 'cache-status', args: '', ...COMMAND_SITE })
+  expect(status.text).toContain('not confirmed. The last refresh was followed by a miss')
+  expect(status.text).toContain('on, 2 of 1 used')
+})
+
+test('a turn whose reply comes back after the refresh\'s hour has run out proves nothing either', { timeoutMs: 60_000 }, async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  mock.store(on)
+  mock.env(on, HOUR_ENV)
+  on('model.fork', () => forkReply(80_000, 0))
+  let delayMs = 0
+  on('turn.step', async function* (_, e) {
+    if (delayMs > 0) await clock.sleep(delayMs)
+
+    return { turnId: e.turnId, index: e.index, answer: 'hi', toolUses: [], stopReason: 'end_turn', usage: usage(0, 80_000) }
+  })
+
+  await boot($, on)
+  const first = $.turn.step({ turnId: 't1', index: 0, model: 'claude-sonnet-5-5', messageCount: 1 })
+  for await (const _ of first) void _
+  await first.result
+  await $.command.run({ command: 'cache-auto', args: 'on 3', ...COMMAND_SITE })
+
+  // One refresh at 55 minutes. The person returns at 112, and the reply, a miss, comes back at 118, after the refresh's hour.
+  await clock.advance(112 * MINUTE)
+  delayMs = 6 * MINUTE
+  const second = $.turn.step({ turnId: 't2', index: 0, model: 'claude-sonnet-5-5', messageCount: 3 })
+  const drained = (async () => {
+    for await (const _ of second) void _
+
+    return second.result
+  })()
+  await clock.settle()
+  await clock.advance(6 * MINUTE)
+  await drained
+  const status = await $.command.run({ command: 'cache-status', args: '', ...COMMAND_SITE })
+  expect(status.text).toContain('not confirmed yet')
+  expect(status.text).not.toContain('followed by a miss')
+})
+
 test('the mod speaks Chinese when the person pins it, in the report and the band', { timeoutMs: 30_000 }, async ($, on) => {
   const clock = mock.clock(on, { now: START })
   mock.store(on, { lang: 'zh' })
