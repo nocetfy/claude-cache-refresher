@@ -692,10 +692,17 @@ test('the drawings move when the cache\'s state does, and a redraw carries a mov
     return source
   }
   const bandProps = { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 10 }, view: {} }
+  // The row that holds the way into the panel, wherever the engine nests the band's drawing.
+  const rowWithDetails = (node: any): any => {
+    if (typeof node !== 'object' || node === null || !Array.isArray(node.children)) return undefined
+    if (node.children.some((one: any) => one?.props?.key === 'details')) return node
+
+    return node.children.map(rowWithDetails).find(Boolean)
+  }
   // What the band draws at this moment: its head's color, its ring, and what sits before the way into the panel.
   const band = async (head: string) => {
     const ui = await $.ui.mount({ plugin: 'cache-refresher', surface: 'desktop', component: 'AbovePrompt', props: bandProps })
-    const strip = (await ui.drawn()).children.at(-1)
+    const strip = rowWithDetails(await ui.drawn())
     const seen = {
       color: (await ui.find({ type: 'Text', text: head }))?.props.color,
       ring: String((await ui.findAll({ type: 'Svg' })).at(-1)!.props.source),
