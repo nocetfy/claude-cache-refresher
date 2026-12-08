@@ -1,132 +1,134 @@
-# cache-refresher
+# claude-cache-refresher
 
-A Claude Code mod that shows when your conversation's prompt cache expires and what rebuilding it would cost. It can also refresh the cache for you while you are away: that is off by default, and each refresh uses a little of your plan usage or API credit.
+**简体中文** | [English](README.en.md)
 
-Claude Code reuses the cached part of your conversation at a fraction of the input price. The cache entry lives for five minutes or one hour after it was last used. Come back after that and your next message writes the conversation to the cache again, at 1.25 to 2 times the normal input price. This mod puts that clock where you can see it and does the arithmetic for you.
+Claude Code 插件（mod）：显示当前对话的提示缓存还有多久过期、过期后重建大约要花多少钱。它还可以在你离开时自动续期：默认关闭，每次续期会消耗少量套餐额度或 API 费用。它是 [olddonkey/cache-refresher](https://github.com/olddonkey/cache-refresher) 0.2.4 的分支，按续期回复到达的时间来判断续期是否有效，见[和原版的区别](#和原版的区别)。
 
-[中文说明](#中文说明)
+Claude Code 会复用对话里已经缓存的部分，只按输入价格的零头计费。缓存条目在最后一次使用后保留 5 分钟或 1 小时。过了这个时间再回来，下一条消息会把整段对话重新写入缓存，价格是正常输入的 1.25 到 2 倍。这个插件把这个倒计时摆到你看得见的地方，并替你算好账。
 
-## What you get
+## 和原版的区别
 
-- **A status bar above the prompt**: a ring that drains with the time left, the countdown, how many tokens are cached and what a rebuild would cost.
-- **A panel** (`/cache-panel`, or "Details ›" on the status bar): the countdown, the cost of an expiry next to the cost of one refresh, the break-even point, the auto-refresh switch with its limit, a "Refresh now" button and whether recent requests hit the cache.
-- **Auto-refresh**, off by default: shortly before the cache would expire, the mod sends one small request that reads the cache, which restarts its lifetime. It stops at the limit you set. When the model's price is known, it also stops before the refreshes would cost more than one expiry adds. Until a refresh has been seen to extend the cache, it sends only one per idle period. While it is on, Claude Code's idle compaction is turned off, since it would otherwise compact a long conversation before the first refresh; it comes back on once no session has auto-refresh on.
-- **43 languages**, the same set the Claude desktop app ships. The mod matches the language Claude is replying in; `/cache-lang` sets one. Apart from English and Chinese the translations are machine-made and have not been checked by native speakers: corrections are welcome as issues or pull requests.
+自动续期在确认"续期能让缓存重新计时"之前，每次空闲期间只续 1 次；确认之后，才按你设的上限续。如果某次续期之后，在缓存按理还应该有效的时候，请求却没有命中，就退回每次 1 次。
 
-On the desktop app the ring and the panel are drawn and animated. In the terminal the same information is drawn in text.
+原版用请求发出的时间来判断"按理还应该有效"。续期在缓存过期前 5 分钟发出；要是请求在路上耽搁了（重试、网络慢），到 API 时缓存已经过期，自然不会命中，原版却把这当成"续期没用"的证据。一次这样的未命中就推翻了之前所有成功的记录，之后不管上限设多少，每次空闲都只续 1 次：上限设成 7，`/cache-auto` 也只显示 `0/1`。
 
-## Commands
+API 处理一个请求的时刻，在请求发出和回复到达之间。这个分支只在这整段时间都落在"上一轮对话的缓存已经过期、上一次续期的缓存还没过期"的区间里时，才把一次续期（或续期之后的一条消息）算作证据。其他行为和原版一样。
 
-| Command | What it does |
+## 功能
+
+- **输入框上方的状态条**：随剩余时间变短的圆环、倒计时、已缓存的 token 数和过期后的重建成本。
+- **面板**（`/cache-panel`，或点状态条上的"详情 ›"）：倒计时、过期重建与续期一次的成本对比、盈亏平衡点、自动续期开关与次数上限、"立即续期"按钮，以及最近几次请求有没有命中缓存。
+- **自动续期**，默认关闭：缓存快过期时，插件发一个读取缓存的小请求，让缓存重新计时。次数到你设的上限为止；已知模型价格时，续期的总成本超过一次过期多花的钱之前也会停下。在看到续期确实能延长缓存之前，每次空闲期间只续 1 次。开着自动续期时，Claude Code 的闲时压缩（idle compaction）会被关掉，否则它会在第一次续期之前就把长对话压缩掉；没有会话开着自动续期时再恢复。
+- **43 种语言**，与 Claude 桌面应用一致。默认跟随 Claude 回复用的语言，也可以用 `/cache-lang` 设置。除中英文外的译文为机器翻译，未经母语者校对，欢迎通过 issue 或 pull request 指正。
+
+在桌面应用里，圆环和面板是图形，带动画；在终端里，同样的信息用文字显示。
+
+## 命令
+
+| 命令 | 作用 |
 | :- | :- |
-| `/cache-status` | Prints the cache's status, its lifetime and the source of that lifetime, and the cost figures |
-| `/cache-panel` | Opens the panel |
-| `/cache-ping [force]` | Refreshes the cache now. Refused when the cache has already expired, unless `force` |
-| `/cache-auto [on\|off] [max]` | Shows or changes the auto-refresh settings: on or off, and the maximum refreshes per idle period (default 12) |
-| `/cache-lang [auto\|code]` | Sets the display language by its code (for example `ja`, `de`, `pt-BR`), or goes back to matching the conversation |
+| `/cache-status` | 显示缓存状态、有效期及其来源，以及各项成本 |
+| `/cache-panel` | 打开面板 |
+| `/cache-ping [force]` | 立即续期。缓存已过期时会拒绝，加 `force` 则照样发送 |
+| `/cache-auto [on\|off] [次数]` | 查看或修改自动续期：开或关，以及每次空闲期间的次数上限（默认 12） |
+| `/cache-lang [auto\|代码]` | 按语言代码设置显示语言（如 `ja`、`de`、`pt-BR`），或用 `auto` 恢复跟随对话 |
 
-## Examples
+## 示例
 
-- **See what stepping away costs.** After a long turn, run `/cache-status`. It prints how long the cache has left, how many tokens it holds, and what rebuilding them would cost next to the cost of one refresh.
-- **Keep the cache active over lunch.** Run `/cache-auto on 12`, or open `/cache-panel` and press "Turn on". The status bar shows the count as `0/1` until a refresh has been seen to work and then up to your limit; the panel estimates how long the cache can be kept. Your next message resets the count.
-- **Extend the cache before a meeting.** Run `/cache-ping`, or press "Refresh now" in the panel. The reply says how many tokens were read from the cache and what the refresh cost, and the countdown starts over.
+- **看看离开一会儿要花多少。** 一轮长对话之后运行 `/cache-status`。它会显示缓存还剩多久、存了多少 token，以及重建的成本和续期一次的成本。
+- **午饭时让缓存一直有效。** 运行 `/cache-auto on 12`，或打开 `/cache-panel` 按"开启"。在看到续期确实有效之前，状态条显示 `0/1`，之后最多到你设的上限；面板会估计缓存能保持多久。你发下一条消息时计数清零。
+- **开会前续一下。** 运行 `/cache-ping`，或在面板里按"立即续期"。回复会说明从缓存读了多少 token、这次续期花了多少，倒计时重新开始。
 
-## The arithmetic
+## 怎么算的
 
-A refresh reads the cached prefix at the cache-read price `r`, plus a few dozen tokens for the request itself. After an expiry the prefix is written again at the cache-write price `w`, which is `w − r` more than a hit would have cost. Refreshes are worth sending while their total stays under that difference, which gives at most about `(w − r) / r` refreshes in a row, and a refresh pays off whenever the chance you come back within its window is above about `r / (w − r)`. For most models that is a few percent. `/cache-status` shows both numbers for your model and cache size.
+续期按缓存读取价 `r` 读一遍已缓存的前缀，再加上请求本身的几十个 token。过期之后，前缀要按缓存写入价 `w` 重新写一遍，比命中多花 `w − r`。续期的总花费低于这个差额就值得，所以最多连续续期约 `(w − r) / r` 次；而只要你在续期窗口内回来的概率高于约 `r / (w − r)`，续期就划算。对大多数模型来说，这个概率只有百分之几。`/cache-status` 会按你的模型和缓存大小给出这两个数。
 
-Which lifetime applies is read from the environment variables Claude Code itself honors (`FORCE_PROMPT_CACHING_5M`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H`). With none of them set, the mod assumes one hour on a subscription inside its plan limits and five minutes elsewhere. When Claude Code itself gives the lifetime (at a model switch, and on a resume that comes between five minutes and an hour after the last response), the mod uses that in place of its own assumption, except past the plan's limits. Either way it corrects the lifetime from what it observes.
+有效期按 Claude Code 自己认的环境变量确定（`FORCE_PROMPT_CACHING_5M`、`CLAUDE_CODE_PROMPT_CACHE_TTL`、`ENABLE_PROMPT_CACHING_1H`）。都没设时，订阅在套餐额度内按 1 小时算，其他情况按 5 分钟算。Claude Code 自己给出有效期时（切换模型时，以及在上一次回复后 5 分钟到 1 小时之间恢复会话时），插件改用它给的值，超出套餐额度时除外。无论哪种情况，插件都会根据实际命中情况修正有效期。
 
-Dollar figures are computed at API list prices. On a subscription they are an equivalent, not a charge.
+金额按 API 标价计算。订阅用户看到的是等价金额，不是实际扣费。
 
-## What it reads, stores and sends
+## 读取、保存和发送什么
 
-- **Sends**: a refresh is a request to the same model over your conversation's existing prefix, made through Claude Code (`$.model.fork`). It goes where your messages already go and nowhere else. It is sent only when you press "Refresh now", run `/cache-ping`, or have turned auto-refresh on. **Refreshes use your plan's usage or your API credit**, a little each: the cached prefix at the read price plus a few dozen tokens.
-- **Reads**: the token usage of each main-conversation response; the text of each main-conversation reply as it passes, only to count its Chinese and Latin letters; the environment variables `FORCE_PROMPT_CACHING_5M`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H`, `LANG` and `LC_ALL`; and your plan's rate-limit usage, to tell which lifetime applies. It does not read your saved transcript, your files or any credential.
-- **Changes**: one setting, Idle compaction (`idleCompaction` in `/config`). It is turned off while any session has auto-refresh on, and back on when the last one turns it off or ends; a session that crashed or was killed counts as ended five minutes after it was last heard from, when the next session starts or changes auto-refresh. It is changed the way `/config` changes it, in your user settings, and only when it was on; if it was off when auto-refresh came on, it stays off. If the mod is disabled or removed while it holds the setting off, turn it back on in `/config`.
-- **Stores**, in the plugin's own local store: up to 100 records of cache activity (time, token counts, model, hit or miss), whether a refresh has been seen to extend the cache, the language Claude last replied in (`en` or `zh`), a language you set yourself, whether it turned idle compaction off, and which sessions have auto-refresh on with when each was last heard from. No message text is stored.
-- No network requests of its own, no telemetry, no shell commands, no dependencies.
+- **发送**：续期是通过 Claude Code（`$.model.fork`）向同一个模型发出的请求，内容是对话现有的前缀，发往你的消息本来就发往的地方，不去别处。只在你按"立即续期"、运行 `/cache-ping`，或开启了自动续期时才发。**续期会消耗套餐额度或 API 费用**，每次一点：按读取价读一遍缓存前缀，再加几十个 token。
+- **读取**：主对话每次回复的 token 用量；主对话每条回复经过时的文字，只用来统计中英文字符；环境变量 `FORCE_PROMPT_CACHING_5M`、`CLAUDE_CODE_PROMPT_CACHE_TTL`、`ENABLE_PROMPT_CACHING_1H`、`LANG` 和 `LC_ALL`；以及套餐的用量，用来判断适用哪个有效期。不读取保存的对话记录、你的文件或任何凭据。
+- **修改**：只改一项设置，闲时压缩（`/config` 里的 `idleCompaction`）。只要有会话开着自动续期，就把它关掉；最后一个会话关闭自动续期或结束时再打开。崩溃或被强制结束的会话，最后一次有动静 5 分钟之后，在下一个会话启动或切换自动续期时算作已结束。修改方式和 `/config` 一样，写在你的用户设置里，而且只在它原本开着时才改；开启自动续期时它本来就关着的，就一直关着。如果插件关着这项设置时被停用或卸载，请到 `/config` 里手动打开。
+- **保存**，在插件自己的本地存储里：最多 100 条缓存活动记录（时间、token 数、模型、命中与否）、是否看到过续期延长缓存、Claude 最近一次回复用的语言（`en` 或 `zh`）、你手动设置的语言、是否由它关掉了闲时压缩，以及哪些会话开着自动续期、各自最后一次有动静的时间。不保存任何消息文字。
+- 不自己发网络请求，没有遥测，不运行 shell 命令，没有依赖。
 
-## What each hook does
+## 各个 hook 做什么
 
-The mod registers these hooks. None of them changes what Claude is sent or what it answers.
+插件注册了下面这些 hook。没有一个会改变发给 Claude 的内容或 Claude 的回答。
 
-| Hook | What it does | What it changes |
+| Hook | 做什么 | 改变什么 |
 | :- | :- | :- |
-| `session.start` | Starts a one-second timer that redraws the countdown, sends a refresh when one is due and, while auto-refresh is on, renews this session's hold on idle compaction once a minute; turns idle compaction back on if it was left off by a session that has since ended; and registers the five commands | Nothing: the event is passed on as it came |
-| `turn.step` | For the main conversation only, reads the finished step's token usage and counts the letters of its reply | Nothing: every chunk and the result are passed on untouched |
-| `classic.SessionStart` | On resume or fork, takes the time since the last response, the context size, the model and whether Claude Code counts the cache as expired, so the cache's state shows before the first turn; after compaction, forgets the old cache | Nothing: it adds no context and passes the event on |
-| `classic.PostModelSwitch` | Takes the cache lifetime Claude Code reports with the switch, and marks the tracked cache as no longer usable when the model changes | Nothing |
-| `session.end` | If auto-refresh is still on, turns it off (so the conversation after a `/clear` or a resume starts with it off) and turns idle compaction back on unless another session still has auto-refresh on | Nothing: the event is passed on as it came |
-| `command.run` | Answers its own five commands, matched by name; `/cache-auto` also turns idle compaction off or back on | Only those commands; no other command reaches it |
-| `ui.render` (`AbovePrompt`) | Adds the one-line status bar under what is already above the prompt | Adds its own line; leaves the rest as it was, and stands aside while a survey is shown |
-| `ui.render` (`Pane`, id `cache`) | Draws the mod's own panel | Only its own panel |
+| `session.start` | 启动一个每秒一次的计时器：刷新倒计时，到时间就发续期，开着自动续期时每分钟刷新一次本会话对闲时压缩的占用；已结束的会话留下关着的闲时压缩时把它打开；注册五个命令 | 不改变：事件原样传下去 |
+| `turn.step` | 只针对主对话：读取这一步的 token 用量，统计回复的字符 | 不改变：每个片段和结果都原样传下去 |
+| `classic.SessionStart` | 恢复或分叉会话时，读取距上次回复的时间、上下文大小、模型，以及 Claude Code 是否认为缓存已过期，这样第一轮之前就能显示缓存状态；压缩之后忘掉旧缓存 | 不改变：不添加上下文，事件原样传下去 |
+| `classic.PostModelSwitch` | 读取切换模型时 Claude Code 报告的缓存有效期；模型变了就把当前缓存标记为不可用 | 不改变 |
+| `session.end` | 自动续期还开着的话就关掉（这样 `/clear` 或恢复会话之后从关闭开始）；除非还有别的会话开着自动续期，否则把闲时压缩打开 | 不改变：事件原样传下去 |
+| `command.run` | 按名字匹配，只回答自己的五个命令；`/cache-auto` 还会关闭或打开闲时压缩 | 只涉及这几个命令，其他命令不会经过它 |
+| `ui.render`（`AbovePrompt`） | 在输入框上方已有内容的下面加一行状态条 | 只加自己这一行，其余不动；显示问卷时让开 |
+| `ui.render`（`Pane`，id `cache`） | 画插件自己的面板 | 只涉及自己的面板 |
 
-## Requirements and limits
+## 要求和限制
 
-- Claude Code **v2.1.287 or later**: this plugin is a [mod](https://code.claude.com/docs/en/plugins/mods/overview). Tested on Claude Code 2.1.288 in the terminal and in the desktop app's Code tab. The mods API is new and may change.
-- Auto-refresh is per session and starts off. Until the mod has seen a refresh actually extend the cache, it sends one refresh per idle period and no more.
-- Only the main conversation is tracked. Subagents keep caches of their own.
-- After compaction the mod starts tracking afresh, and after a model switch it shows the cache as unavailable: what was cached no longer matches.
-- **Idle compaction comes first on long conversations.** With the one-hour cache and at least 200,000 tokens of context (`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, never below 100,000), Claude Code compacts an idle conversation at 90% of the cache's lifetime, 54 minutes after your last turn. Auto-refresh waits until five minutes before expiry, and a refresh does not postpone the compaction, so the mod turns idle compaction off while auto-refresh is on. If the setting is held by a project, local or managed settings file, the mod cannot change it: set `"idleCompaction": false` there, or raise `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` above your context size.
+- Claude Code **v2.1.287 及以上**：这是一个 [mod](https://code.claude.com/docs/en/plugins/mods/overview)。原版在 Claude Code 2.1.288 的终端和桌面应用 Code 标签页里测试过，这个分支在 2.1.339 上测试。mods API 还很新，可能会变。
+- 自动续期按会话生效，默认关闭。在看到续期确实延长了缓存之前，每次空闲期间只续 1 次。
+- 只跟踪主对话。子代理有自己的缓存。
+- 压缩之后重新开始跟踪；切换模型之后显示缓存不可用，因为缓存的内容已经对不上了。
+- **长对话会先被闲时压缩。** 使用 1 小时缓存且上下文至少 20 万 token（`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`，最低 10 万）时，Claude Code 会在缓存寿命的 90%，即最后一轮之后第 54 分钟，压缩空闲的对话。自动续期要等到过期前 5 分钟才发，续期也不会推迟压缩，所以开着自动续期时插件会关掉闲时压缩。如果这项设置由项目、本地或托管设置文件决定，插件改不了：请在那里设置 `"idleCompaction": false`，或把 `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` 调到高于你的上下文大小。
 
-## Install
+## 安装
 
-```bash
-claude plugin marketplace add olddonkey/cache-refresher
+在终端里的 Claude Code 会话中输入：
+
+```
+/plugin install cache-refresher --marketplace nocetfy/claude-cache-refresher
 ```
 
+也可以在 shell 里装：
+
 ```bash
-claude plugin install cache-refresher@olddonkey
+claude plugin marketplace add nocetfy/claude-cache-refresher
+claude plugin install cache-refresher@claude-cache-refresher
 ```
 
-To try it for one session from a checkout:
+装过原版的话，先在每个会话里关掉自动续期，再卸载原版（`claude plugin uninstall cache-refresher@olddonkey`）：两者同名，注册的命令也一样；原版关掉的闲时压缩，只有原版还装着时才会恢复。这个分支的记录存在自己的存储里，换过来之后从头记录，在再次看到续期有效之前，每次空闲期间只续 1 次。
+
+从源码目录试用一个会话：
 
 ```bash
 claude --plugin-dir .
 ```
 
-## Troubleshooting
+## 常见问题
 
-- **No status bar above the prompt.** It appears after the first response of a session, and only once at least 1,024 tokens are cached. Check that `claude --version` is 2.1.287 or later and that `claude plugin list` shows the plugin enabled.
-- **The countdown uses the wrong lifetime.** `/cache-status` shows the lifetime in force and where it came from (environment, observed or assumed). An assumed lifetime corrects itself the first time a gap longer than five minutes ends in a hit or a miss.
-- **A refresh was refused, or reported a miss.** A refused refresh sends nothing and costs nothing. A miss means the cache had already expired or no longer matched; that request was billed like any other, and your next message rebuilds the cache. `/cache-ping force` sends the request anyway, which rebuilds the cache now.
-- **Auto-refresh sent one refresh and stopped.** That is the trial: the rest, up to your limit, unlocks once a refresh has been seen to extend the cache.
-- **Auto-refresh never sent anything, and the conversation was compacted while you were away.** That is Claude Code's idle compaction, which runs at 54 minutes on a one-hour cache once the context is 200,000 tokens or more. The mod turns it off while auto-refresh is on, unless a project, local or managed settings file holds the setting; see "Requirements and limits".
-- **The panel is in the wrong language.** `/cache-lang` followed by a language code sets one (`/cache-lang xx` lists the codes); `/cache-lang auto` goes back to matching the conversation. Closely related languages can be mistaken for one another on a short reply.
-- **No ring in the terminal.** The terminal draws the same information as text; the ring and the animations are the desktop app's.
+- **输入框上方没有状态条。** 它在会话的第一次回复之后出现，而且至少缓存了 1,024 个 token 才显示。确认 `claude --version` 是 2.1.287 及以上，`claude plugin list` 里插件是启用状态。
+- **倒计时用错了有效期。** `/cache-status` 会显示当前有效期及其来源（环境变量、观测或假定）。假定的有效期，在第一次间隔超过 5 分钟的请求命中或未命中时自动修正。
+- **续期被拒绝，或者报告未命中。** 被拒绝的续期什么也不发，不花钱。未命中说明缓存已经过期或已经对不上；这次请求和普通请求一样计费，你的下一条消息会重建缓存。`/cache-ping force` 会照样发送，也就是立即重建缓存。
+- **自动续期发了一次就停了。** 那是试用：看到续期确实能延长缓存之后，才会解锁到你设的上限。
+- **自动续期一次也没发，离开期间对话被压缩了。** 那是 Claude Code 的闲时压缩：1 小时缓存、上下文 20 万 token 以上时，在第 54 分钟运行。开着自动续期时插件会关掉它，除非这项设置由项目、本地或托管设置文件决定，见"要求和限制"。
+- **面板语言不对。** `/cache-lang` 加语言代码可以设置（`/cache-lang xx` 会列出所有代码）；`/cache-lang auto` 恢复跟随对话。回复很短时，相近的语言可能认错。
+- **终端里没有圆环。** 终端用文字显示同样的信息；圆环和动画是桌面应用才有的。
 
-## Support
+## 反馈
 
-Questions, bugs and security concerns: open an issue at https://github.com/olddonkey/cache-refresher/issues.
+这个分支的问题、bug 和安全问题：https://github.com/nocetfy/claude-cache-refresher/issues 。原版的：https://github.com/olddonkey/cache-refresher/issues 。
 
-## Develop
+## 开发
 
 ```bash
 claude plugin validate .
 ```
 
 ```bash
-claude plugin test
+claude plugin test .
 ```
 
-`hooks/register.tsx` wires the hooks; `hooks/model.ts` and `hooks/economics.ts` are pure logic; `hooks/views.ts` draws the status bar and the panel; `hooks/messages.ts` holds the two languages.
+`hooks/register.tsx` 负责挂 hook；`hooks/model.ts` 和 `hooks/economics.ts` 是纯逻辑；`hooks/views.ts` 画状态条和面板；`hooks/messages.ts` 是各语言的注册表。
 
-Each language is one file under `hooks/locales/` plus an entry in the registry in `hooks/messages.ts`; `tests/locales.test.ts` holds every catalog to the English shape and to the room each panel line has.
+每种语言是 `hooks/locales/` 下的一个文件，再加上 `hooks/messages.ts` 注册表里的一项；`tests/locales.test.ts` 检查每份译文都和英文的结构一致，并且放得进面板的每一行。
 
-## 中文说明
-
-一个 Claude Code mod：显示当前对话的提示缓存还有多久过期、过期后重建大约要花多少钱。还可以在你离开时自动续期：该功能默认关闭，每次续期会消耗少量套餐额度或产生 API 费用。
-
-- **输入框上方的状态条**：随时间变短的圆环、倒计时、已缓存的 token 数和过期后的重建成本。
-- **面板**（`/cache-panel` 或状态条上的“详情 ›”）：倒计时、过期重建与续期一次的成本对比、盈亏平衡点、自动续期开关与次数上限、“立即续期”按钮和最近几次请求的缓存命中情况。
-- **自动续期**默认关闭，按会话生效。开启后会在缓存快过期时发送一次续期请求，次数不超过你设的上限；已知模型价格时，总成本也不会超过一次过期多花的钱。在确认续期有效之前，每次空闲期间只续期 1 次。
-- 支持 43 种语言（与 Claude 桌面应用一致），默认跟随对话语言；也可以用 `/cache-lang` 加语言代码手动设置。除中英文外的译文为机器翻译，未经母语者校对，欢迎指正。
-- 续期请求通过 Claude Code 发送到当前模型，内容是现有对话的前缀；除此之外插件不发起任何网络请求，也没有遥测。只在每条回复经过时统计中英文字符来判断语言，不保存回复内容，也不读取设置文件、对话记录或任何凭据。
-- **与闲时压缩（idle compaction）的关系**：使用 1 小时缓存且上下文达到 20 万 token（由 `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` 设置，最低 10 万）时，Claude Code 会在缓存寿命的 90%，即最后一轮结束后第 54 分钟，把空闲的对话压缩成摘要。自动续期要等到过期前 5 分钟（第 55 分钟）才发送，续期也不会推迟压缩，所以只要有会话开着自动续期，插件就会关闭闲时压缩（即 `/config` 里的 Idle compaction，写入你的用户设置），等最后一个会话关闭自动续期或结束时再恢复；崩溃或被强制结束的会话在 5 分钟没有动静后算作已结束。只恢复插件自己关掉的；开启自动续期时本来就关着的不会被打开。如果在插件关着这项设置时停用或卸载了插件，请到 `/config` 里手动打开。如果这项设置由项目、本地或托管设置文件决定，插件改不了，请在那里设置 `"idleCompaction": false`，或把 `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` 调到高于你的上下文大小。
-
-需要 Claude Code v2.1.287 及以上。
-
-## License
+## 许可
 
 MIT

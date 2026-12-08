@@ -1,8 +1,8 @@
 {
-  "name": "olddonkey",
-  "description": "Claude Code plugins by olddonkey",
+  "name": "claude-cache-refresher",
+  "description": "The cache-refresher mod, judging a refresh by when its reply came back",
   "owner": {
-    "name": "olddonkey"
+    "name": "nocetfy"
   },
   "plugins": [
     {
